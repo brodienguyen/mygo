@@ -102,7 +102,8 @@ ui.Button("Reload").OnClick(func() { ui.Refresh(user) })
 as a file watcher's, `ui.RefreshCoalesced(a)` lets the fetch in flight land
 and then fetches once more, however many requests came meanwhile: with
 `Refresh`, requests coming faster than a slow fetch would never let one
-land.
+land. A watcher's goroutine posts it, as any change of the state, with
+`c.Post(func() { ui.RefreshCoalesced(listing) })`.
 
 ### Non-comparable keys and one-shot fetches
 

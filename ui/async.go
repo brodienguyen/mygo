@@ -289,7 +289,8 @@ func Refresh[T any](a *Async[T]) {
 // meanwhile, where Refresh cancels it and starts over, so that requests
 // coming faster than a slow fetch never let one land. With no fetch in
 // flight it fetches at once. For an Async made with NewAsyncSource it is
-// Refresh: the source decides how its work coalesces.
+// Refresh: the source decides how its work coalesces. Call it on the main
+// thread, as Refresh: from a watcher's goroutine, through Context.Post.
 func RefreshCoalesced[T any](a *Async[T]) {
 	reactive.CheckWrite()
 	switch {
