@@ -835,6 +835,12 @@ func (s *System) Reuse() {
 // forgets what was in them.
 func (s *System) resetAtlases() {
 	s.MaskAtlas, s.ColorAtlas = newAtlases()
+	s.forgetAtlased()
+}
+
+// forgetAtlased forgets where glyphs and masks are in the atlases, which
+// were emptied.
+func (s *System) forgetAtlased() {
 	clear(s.glyphs)
 	s.clearRetryGlyphs()
 	s.clearFastGlyphs()
@@ -1281,14 +1287,18 @@ func (s *System) forgetAll(f fontForgetter) {
 	f.forgetFonts()
 }
 
-// Forget lets go of what the System can make again: layouts, fonts, glyphs,
-// as the system runs short of memory.
+// Forget lets go of what the System can make again, as the system runs
+// short of memory: layouts, fonts, glyphs, what the engine keeps of text
+// shaped lately, and the glyph atlases, which shrink back to a new
+// System's size, emptied in place for the windows still drawing with
+// them, and grow again as they draw.
 func (s *System) Forget() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if f, ok := s.eng.(fontForgetter); ok {
-		s.forgetAll(f)
-	}
+	s.forgetEngine()
+	s.MaskAtlas.ResetTo(firstAtlasSize, firstAtlasSize)
+	s.ColorAtlas.ResetTo(1, 1)
+	s.forgetAtlased()
 }
 
 // Release lets go of all the System keeps for windows to draw with: what
@@ -1300,6 +1310,13 @@ func (s *System) Forget() {
 func (s *System) Release() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.forgetEngine()
+	s.resetAtlases()
+}
+
+// forgetEngine lets go of the fonts, layouts and glyphs, and of what the
+// engine keeps of text shaped lately; s.mu is held.
+func (s *System) forgetEngine() {
 	if f, ok := s.eng.(fontForgetter); ok {
 		s.forgetAll(f)
 		f.releaseFonts()
@@ -1311,7 +1328,6 @@ func (s *System) Release() {
 	if k, ok := s.eng.(shapingKeeper); ok {
 		k.releaseShaping()
 	}
-	s.resetAtlases()
 }
 
 // EndFrame forgets layouts no frame used for a while. The ui package calls
@@ -1824,6 +1840,31 @@ func (s *System) font(style Style) *Font {
 	}
 	s.fonts[key] = f
 	return f
+}
+
+// UnderlineMetrics returns how far below the baseline the font of rune
+// from in l places its underline and how thick it draws it, in DIPs.
+// ok is false when the font does not carry underline metrics.
+func (s *System) UnderlineMetrics(l *Layout, from int) (below, thick float32, ok bool) {
+	if s == nil || l == nil {
+		return 0, 0, false
+	}
+	style := l.Params.Style
+	if l.Params.Spans != "" {
+		for _, sp := range DecodeSpans(l.Params.Spans) {
+			if from < sp.End {
+				style = sp.style(style)
+				break
+			}
+		}
+	}
+	s.mu.Lock()
+	f := s.font(style)
+	s.mu.Unlock()
+	if f == nil || f.underlineThick <= 0 {
+		return 0, 0, false
+	}
+	return -f.underlineTop, f.underlineThick, true
 }
 
 // lineMetrics are the vertical metrics of a style's lines.
