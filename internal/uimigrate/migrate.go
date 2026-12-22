@@ -1626,14 +1626,20 @@ func (m *migration) rewriteSelector(sel *ast.SelectorExpr) ast.Expr {
 	return sel
 }
 
-func (m *migration) rewriteCall(call *ast.CallExpr) (out ast.Expr) {
-	fun := call.Fun
+// callee is the function a call calls, without the type arguments written
+// out: one (ui.NewMemo[int]) or several (ui.NewAsync[string, []string]).
+func callee(fun ast.Expr) ast.Expr {
 	switch ix := fun.(type) {
 	case *ast.IndexExpr:
-		fun = ix.X
+		return ix.X
 	case *ast.IndexListExpr:
-		fun = ix.X
+		return ix.X
 	}
+	return fun
+}
+
+func (m *migration) rewriteCall(call *ast.CallExpr) (out ast.Expr) {
+	fun := callee(call.Fun)
 	// Drop the context, keeping its key on the element.
 	ui := m.isUI(fun, "")
 	index, component := m.component(fun)
@@ -2126,10 +2132,7 @@ func (m *migration) inHandler(n ast.Node) bool {
 		if !ok {
 			continue
 		}
-		fun := call.Fun
-		if ix, ok := fun.(*ast.IndexExpr); ok {
-			fun = ix.X // ui.Watch[int]
-		}
+		fun := callee(call.Fun) // ui.Watch[int]
 		if sel, ok := fun.(*ast.SelectorExpr); ok {
 			if strings.HasPrefix(sel.Sel.Name, "On") || sel.Sel.Name == "Post" || sel.Sel.Name == "After" || m.isUI(sel, "Shortcut") {
 				return true
@@ -2419,10 +2422,7 @@ func (m *migration) makesElements(n ast.Node) bool {
 			return true
 		}
 		if call, ok := x.(*ast.CallExpr); ok {
-			fun := call.Fun
-			if ix, ok := fun.(*ast.IndexExpr); ok {
-				fun = ix.X
-			}
+			fun := callee(call.Fun)
 			if sel, ok := fun.(*ast.SelectorExpr); ok && m.isUI(sel, "") && sel.Sel.Name != "Current" && token.IsExported(sel.Sel.Name) {
 				if r := sel.Sel.Name[0]; r >= 'A' && r <= 'Z' && !styleNames[sel.Sel.Name] {
 					found = true
